@@ -101,7 +101,6 @@
     <h1>Patient Record</h1>
     <nav class="nav-links" aria-label="Session controls">
       <a href="launch.html" id="signin-link">Sign In</a>
-      <a href="health.html" id="health-link">Health Check</a>
       <a href="#" id="signout-link" style="display:none;">Sign Out</a>
     </nav>
   </header>
@@ -157,12 +156,12 @@
   </main>
 
   <script>
-    // Handle sign-out cleanly and return to signed-out links
+    // Handle sign-out cleanly and return to sign-in state
     document.getElementById('signout-link').addEventListener('click', function (e) {
       e.preventDefault();
       sessionStorage.clear();
       localStorage.clear();
-      window.location.href = 'index.html';
+      window.location.href = 'launch.html';
     });
 
     /**
@@ -297,7 +296,6 @@
         const codes = '8302-2,85354-9,8480-6,8462-4,2085-9,13457-7';
         const response = await client.request(`Observation?patient=${encodeURIComponent(patientId)}&code=${codes}`);
         
-        // Extract resources safely whether response is a FHIR Bundle or array
         const observations = Array.isArray(response)
           ? response
           : (Array.isArray(response?.entry) ? response.entry.map(e => e.resource).filter(Boolean) : []);
@@ -345,12 +343,9 @@
     // Main SMART on FHIR entry point
     FHIR.oauth2.ready()
       .then(async (client) => {
-        // Toggle signed-in navigation state
         document.getElementById('signin-link').style.display = 'none';
-        document.getElementById('health-link').style.display = 'none';
         document.getElementById('signout-link').style.display = 'inline';
 
-        // Read the signed-in patient first
         const patient = await client.patient.read();
         const patientId = patient.id || client.patient.id;
 
@@ -364,14 +359,13 @@
         document.getElementById('loading').style.display = 'none';
         document.getElementById('record-view').style.display = 'block';
 
-        // Now fetch observations independently so identity stays visible even if search fails
         await loadObservations(client, patientId);
       })
       .catch((err) => {
         console.error('SMART session/patient error:', err);
         document.getElementById('loading').style.display = 'none';
         const authErr = document.getElementById('auth-error');
-        authErr.textContent = `Unable to load patient record: ${err.message || 'Not signed in'}. Please use Sign In to launch from your sandbox.`;
+        authErr.textContent = `Unable to load patient record: ${err.message || 'Not signed in'}. Please use Sign In to launch from launch.html.`;
         authErr.style.display = 'block';
       });
   </script>

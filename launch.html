@@ -1,3 +1,7 @@
+## Updated Code Implementation
+
+### `launch.html`
+```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -13,22 +17,17 @@
     <p id="error"></p>
   </main>
   <script>
-    // Patient standalone against the SMART Health IT R4 sandbox.
     var launchOptions = [
       3, "", "", "AUTO",
       0, 0, 0,
       "", "", "", "", "", "", "",
       0, 1, ""
     ];
-
     var sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
       + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
       + "/fhir";
-
-    // authorize() redirects the browser to start the OAuth2 flow.
     FHIR.oauth2.authorize({
       clientId: "my_web_app",
-      // Added patient/Observation.read to existing scopes[cite: 1]
       scope: "launch/patient openid fhirUser patient/Patient.read patient/Observation.read",
       redirectUri: "index.html",
       iss: sandboxIss
@@ -39,11 +38,9 @@
   </script>
 </body>
 </html>
-```[cite: 1, 2]
+```[cite: 3, 4]
 
----
-
-### 2. `index.html`
+### `index.html`
 ```html
 <!DOCTYPE html>
 <html lang="en">
@@ -86,6 +83,7 @@
       </dl>
 
       <h2>Recent results</h2>
+      <p id="obs-loading">Loading observations...</p>
       <table id="obs-table" hidden>
         <thead>
           <tr>
@@ -108,7 +106,6 @@
     var params = new URLSearchParams(location.search);
     var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
     
-    // FHIR.oauth2.ready() exchanges the authorization code for a session token[cite: 1]
     FHIR.oauth2.ready()
       .then(async function (client) {
         const patient = await client.patient.read();
@@ -116,7 +113,6 @@
 
         try {
           const patientId = client.patient.id;
-          // Requests Height, BP panel/components, HDL, and LDL codes
           const codes = '8302-2,85354-9,8480-6,8462-4,2085-9,13457-7';
           const response = await client.request(`Observation?patient=${encodeURIComponent(patientId)}&code=${codes}`);
           const observations = Array.isArray(response)
@@ -125,8 +121,10 @@
           showObservations(observations);
         } catch (obsErr) {
           console.error("Observation fetch failed:", obsErr);
-          document.getElementById("obs-empty").textContent = "Could not load observations.";
-          document.getElementById("obs-empty").hidden = false;
+          document.getElementById("obs-loading").hidden = true;
+          var errNode = document.getElementById("error");
+          errNode.hidden = false;
+          errNode.textContent = "Could not load lab and vital results. Patient identity is still shown above.";
         }
       })
       .catch(function (error) {
@@ -156,7 +154,6 @@
       node.textContent = error && error.message ? error.message : String(error);
     }
 
-    // Defensive name formatter matching the repository pattern[cite: 1]
     function formatName(patient) {
       var names = Array.isArray(patient.name) ? patient.name : [];
       var name = names.filter(function (item) { return item.use === "official"; })[0] || names[0];
@@ -188,8 +185,10 @@
     }
 
     /**
-     * Finds the most recent Observation matching a given LOINC code.
-     * Reads: effectiveDateTime or issued fields for sorting.
+     * Finds the most recent Observation matching a target LOINC code.
+     * Requests/Filters: filters observation array by coding.code matching targetCode.
+     * Reads: effectiveDateTime or issued fields to sort descending by date.
+     * Student sees: The single newest observation object for that test.
      */
     function getMostRecentByCode(observations, targetCode) {
       const matches = observations.filter(obs =>
@@ -209,10 +208,11 @@
 
     /**
      * Formats valueQuantity and date from a single Observation.
-     * Reads: valueQuantity.value, valueQuantity.unit, effectiveDateTime / issued.
+     * Requests/Reads: obs.valueQuantity.value, obs.valueQuantity.unit, and obs.effectiveDateTime or obs.issued.
+     * Student sees: Number and unit together (e.g., "175 cm") and formatted date, or "Not recorded".
      */
     function formatObservationResult(obs) {
-      if (!obs) return { value: "Not recorded", date: "—" };
+      if (!obs) return { value: "Not recorded", date: "Not recorded" };
       let valStr = "Not recorded";
       const vq = obs.valueQuantity;
       if (vq && vq.value !== undefined && vq.value !== null) {
@@ -225,7 +225,9 @@
     }
 
     /**
-     * Extracts Blood Pressure panel (85354-9) or separate systolic/diastolic codes.
+     * Extracts Blood Pressure from panel 85354-9 components or separate systolic (8480-6) / diastolic (8462-4) observations.
+     * Requests/Reads: panel.component[] or separate observations for codes 8480-6 and 8462-4, along with valueQuantity and effectiveDateTime/issued.
+     * Student sees: Blood pressure formatted as systolic/diastolic with unit (e.g., "120/80 mmHg") and date, or "Not recorded".
      */
     function formatBloodPressure(observations) {
       const panel = getMostRecentByCode(observations, '85354-9');
@@ -251,10 +253,16 @@
           date: rawDate ? new Date(rawDate).toLocaleDateString() : "Not recorded"
         };
       }
-      return { value: "Not recorded", date: "—" };
+      return { value: "Not recorded", date: "Not recorded" };
     }
 
+    /**
+     * Renders the recent observations table or empty state.
+     * Requests/Reads: Processes observations array via helper formatters for Height, Blood pressure, HDL, and LDL.
+     * Student sees: A populated table of recent results or an empty state message if no matching observations exist.
+     */
     function showObservations(observations) {
+      document.getElementById("obs-loading").hidden = true;
       const heightObs = getMostRecentByCode(observations, '8302-2');
       const hdlObs = getMostRecentByCode(observations, '2085-9');
       const ldlObs = getMostRecentByCode(observations, '13457-7');
@@ -266,7 +274,7 @@
         { label: 'LDL', ...formatObservationResult(ldlObs) }
       ];
 
-      const hasData = rows.some(r => r.value !== "Not recorded");
+      const hasData = rows.some(r => r.value !== "Not recorded" && r.value !== "—");
       if (!hasData || observations.length === 0) {
         document.getElementById("obs-empty").hidden = false;
         return;
@@ -284,4 +292,4 @@
   </script>
 </body>
 </html>
-```[cite: 1]
+```[cite: 3, 4]
